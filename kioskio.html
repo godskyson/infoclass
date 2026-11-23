@@ -2,7 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#F4F6FB">
 <title>키오스크 마을 2</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -25,10 +29,12 @@
   --display:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
   --body:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
 }
-html,body{height:100%}
-body{margin:0;background:#EEF1F8;overflow:hidden;color:var(--ink);font-family:var(--body)}
-#root{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(900px 600px at 15% 10%,#DCE8FF 0%,rgba(220,232,255,0) 60%),radial-gradient(900px 600px at 90% 95%,#FDE3EA 0%,rgba(253,227,234,0) 60%),#EEF1F8}
-#stage{width:960px;height:540px;position:relative;overflow:hidden;background:#F4F6FB;transform-origin:center center;user-select:none;font-size:16px;line-height:1.5;border-radius:26px;box-shadow:var(--sh-3)}
+html,body{height:100%;overscroll-behavior:none}
+body{margin:0;background:#F4F6FB;overflow:hidden;color:var(--ink);font-family:var(--body);touch-action:manipulation;-webkit-text-size-adjust:100%}
+/* 화면 전체를 게임 배경색으로 채우고, 노치(안전 영역)만큼 안쪽으로 */
+#root{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden;background:#F4F6FB;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+/* 스테이지 크기는 JS fit()이 화면 비율에 맞춰 정함 (기본 960x540, 가로 최대 1280 / 세로 최대 720) */
+#stage{width:960px;height:540px;position:absolute;left:50%;top:50%;overflow:hidden;background:#F4F6FB;transform-origin:center center;user-select:none;-webkit-user-select:none;font-size:16px;line-height:1.5}
 #stage *{box-sizing:border-box}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;-webkit-tap-highlight-color:transparent}
 button:focus-visible,textarea:focus-visible{outline:3px solid rgba(66,133,244,.55);outline-offset:2px}
@@ -504,8 +510,47 @@ const myName = () => '나';
 const L = {}; ['bg','content','hud','menu','dlg','popup','fx'].forEach(id=>L[id]=document.getElementById(id));
 const stage = document.getElementById('stage');
 let SCALE = 1;
-function fit(){ SCALE=Math.min(innerWidth/960, innerHeight/540); stage.style.transform=`scale(${SCALE})`; }
-addEventListener('resize',fit); fit();
+/* 화면 비율에 맞춰 스테이지 논리 크기를 늘리고(빈 여백 최소화), 그 다음 균일하게 확대/축소 */
+const BASE_W=960, BASE_H=540, MAX_W=1280, MAX_H=720;
+const rootEl=document.getElementById('root');
+function fit(){
+  const cs=getComputedStyle(rootEl);
+  const vw=rootEl.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  const vh=rootEl.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+  if(vw<=0||vh<=0) return;
+  const a=vw/vh; let W=BASE_W, H=BASE_H;
+  if(a>BASE_W/BASE_H) W=Math.round(Math.min(MAX_W, BASE_H*a));   // 넓은 화면(가로 폰 등): 좌우로 확장
+  else H=Math.round(Math.min(MAX_H, BASE_W/a));                     // 높은 화면(태블릿 4:3 등): 위아래로 확장
+  stage.style.width=W+'px'; stage.style.height=H+'px';
+  SCALE=Math.min(vw/W, vh/H);
+  // 안전 영역(노치) 중심에 배치
+  stage.style.left=(parseFloat(cs.paddingLeft)+vw/2)+'px';
+  stage.style.top=(parseFloat(cs.paddingTop)+vh/2)+'px';
+  stage.style.transform=`translate(-50%,-50%) scale(${SCALE})`;
+}
+let fitRaf=0; const refit=()=>{ cancelAnimationFrame(fitRaf); fitRaf=requestAnimationFrame(fit); };
+addEventListener('resize',refit);
+addEventListener('orientationchange',()=>{ refit(); setTimeout(fit,250); setTimeout(fit,600); });
+if(window.visualViewport) visualViewport.addEventListener('resize',refit);
+document.addEventListener('fullscreenchange',()=>setTimeout(fit,50));
+fit();
+/* 휴대폰·태블릿: 첫 터치 때 전체화면 + 가로 고정 시도 (주소창 때문에 화면이 작아지는 것 방지). 지원 안 하면 조용히 무시 */
+(function(){
+  const touch=matchMedia('(pointer:coarse)').matches;
+  const standalone=matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  const de=document.documentElement;
+  const req=de.requestFullscreen||de.webkitRequestFullscreen;
+  if(!touch||standalone||!req) return;
+  const go=()=>{
+    if(document.fullscreenElement||document.webkitFullscreenElement) return;
+    try{
+      const p=req.call(de,{navigationUI:'hide'});
+      const lock=()=>{ try{ screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{}); }catch(e){} };
+      if(p&&p.then) p.then(lock).catch(()=>{}); else lock();
+    }catch(e){}
+  };
+  addEventListener('pointerup',go,{passive:true});
+})();
 stage.addEventListener('scroll',()=>{ if(stage.scrollTop||stage.scrollLeft){ stage.scrollTop=0; stage.scrollLeft=0; } });
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
