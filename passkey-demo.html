@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>패스키 로그인 데모</title>
+<meta name="claude:search" content="비밀번호 없이 기기의 패스키(WebAuthn)로 회원가입과 로그인을 해 보는 데모 웹앱. 사용자 이름으로 패스키를 등록하고, 지문·얼굴·PIN으로 로그인하면 서버가 하는 서명 검증 단계를 로그로 보여 준다. 엔지니어링 데이터시트처럼 코발트 띠와 정돈된 패널로 구성.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 차분하고 정확한 기술 시연
+   IDEA: 엔지니어링 데이터시트 — 왼쪽은 실제 작동하는 로그인 카드, 오른쪽은 검증 기록지
+   PICTURE: 로그인 카드 자체 + 단계별 검증 로그
+   COLOUR and TYPE: 코발트 #1240e0 띠, 흰 바탕, 검정; Space Grotesk + Inter/Noto Sans KR
+   LAYOUT: 좁은 타이틀 띠, 2열 패널(600px 이하에서 세로 쌓기) */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ecff);--mute:light-dark(#5a6072,#9aa3c0);--zone:light-dark(#eef2ff,#121833);--line:light-dark(#d4dbf5,#26305a);--co:#1240e0;--co2:light-dark(#1240e0,#6f8cff);--ok:light-dark(#0b7a3e,#4fd18b);--bad:light-dark(#c4231a,#ff7a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-weight:600;margin:0;line-height:1.1;text-wrap:balance}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--co);color:#fff;padding:18px max(5vw,16px);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+.top h1{font-size:clamp(26px,4vw,40px)}
+.top p{margin:0;opacity:.85;font-size:15px;max-width:52ch}
+</style>
+<header class="top">
+  <h1>패스키 로그인 데모</h1>
+  <p>비밀번호 없이, 이 기기의 지문·얼굴·PIN으로 가입하고 로그인합니다.</p>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:24px;max-width:1240px;margin:0 auto}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:14px;padding:clamp(20px,3vw,32px);background:var(--bg)}
+.card h2{font-size:28px;margin-bottom:6px}
+.sub{color:var(--mute);margin:0 0 22px;font-size:15px}
+.tabs{display:flex;gap:4px;background:var(--zone);border-radius:10px;padding:4px;margin-bottom:22px}
+.tabs button{flex:1;min-height:44px;border:0;border-radius:8px;background:transparent;color:var(--mute);font:600 15px Inter,"Noto Sans KR",sans-serif;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0002}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+input{width:100%;min-height:48px;font:16px Inter,"Noto Sans KR",sans-serif;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
+.btn{width:100%;min-height:52px;margin-top:16px;border:0;border-radius:10px;background:var(--co);color:#fff;font:600 16px Inter,"Noto Sans KR",sans-serif;cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:center}
+.btn:hover{filter:brightness(1.1)}.btn:disabled{opacity:.55;cursor:wait}
+.btn.ghost{background:transparent;color:var(--co2);border:1px solid var(--line)}
+.hint{font-size:13px;color:var(--mute);margin:10px 0 0}
+.msg{margin-top:16px;padding:12px 14px;border-radius:10px;font-size:14px;display:none}
+.msg.show{display:block}.msg.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok)}
+.msg.err{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
+.msg a{color:inherit;font-weight:600}
+.welcome h2{font-size:32px}
+.keys{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:8px}
+.keys li{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--zone);border-radius:10px;padding:10px 14px;font-size:14px}
+.keys code{font-size:12px;color:var(--mute)}
+.keys button{min-height:36px;border:1px solid var(--line);background:var(--bg);color:var(--bad);border-radius:8px;padding:0 12px;cursor:pointer;font:500 13px Inter,"Noto Sans KR",sans-serif;flex:none}
+.warn{background:var(--zone);border-radius:10px;padding:12px 14px;font-size:14px;margin-bottom:18px;display:none}
+.warn.show{display:block}
+</style>
+<main class="band">
+<div class="grid">
+  <section class="card" id="app" aria-live="polite">
+    <div class="warn" id="warn"></div>
+    <div id="authView">
+      <h2>시작하기</h2>
+      <p class="sub">계정은 이 브라우저 안에만 저장되는 데모용입니다.</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tReg" aria-selected="true">패스키 만들기</button>
+        <button role="tab" id="tLog" aria-selected="false">로그인</button>
+      </div>
+      <form id="regForm">
+        <label for="uname">사용자 이름</label>
+        <input id="uname" autocomplete="username webauthn" placeholder="예: hyeonwoo" required maxlength="40">
+        <button class="btn" id="regBtn" type="submit">🔑 이 기기에 패스키 만들기</button>
+        <p class="hint">비밀번호를 정하지 않습니다. 기기가 키 한 쌍을 만들고, 공개키만 서버로 보냅니다.</p>
+      </form>
+      <form id="logForm" hidden>
+        <button class="btn" id="logBtn" type="submit">🔓 패스키로 로그인</button>
+        <p class="hint">사용자 이름도 입력할 필요가 없습니다. 기기에 저장된 패스키 목록에서 고르면 됩니다.</p>
+      </form>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div id="homeView" class="welcome" hidden>
+      <p class="sub" style="margin:0 0 6px">로그인 성공</p>
+      <h2 id="hello"></h2>
+      <p class="sub" id="lastLogin"></p>
+      <h3 style="font-size:18px">등록된 패스키</h3>
+      <ul class="keys" id="keyList"></ul>
+      <button class="btn ghost" id="addKey" type="button">이 계정에 패스키 하나 더 추가</button>
+      <button class="btn" id="logout" type="button">로그아웃</button>
+    </div>
+  </section>
+
+<style>
+.log h2{font-size:22px}
+.log .head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.log .head button{min-height:36px;border:1px solid var(--line);background:var(--bg);color:var(--mute);border-radius:8px;padding:0 12px;cursor:pointer;font:500 13px Inter,"Noto Sans KR",sans-serif}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:520px;overflow:auto}
+ol.steps li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:8px 10px;border-radius:8px;background:var(--zone);font-size:14px}
+ol.steps li .i{font-weight:700;text-align:center}
+ol.steps li.ok .i{color:var(--ok)}ol.steps li.bad .i{color:var(--bad)}ol.steps li.sec{display:block;background:transparent;padding:14px 2px 2px;font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-weight:600}
+ol.steps code{font-size:12px;color:var(--mute);overflow-wrap:anywhere;display:block}
+.empty{color:var(--mute);font-size:14px;padding:20px 0}
+.how{max-width:1240px;margin:28px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.how div{border-top:3px solid var(--co);padding-top:12px;font-size:15px}
+.how b{display:block;font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-size:17px;margin-bottom:4px}
+</style>
+  <section class="card log">
+    <div class="head"><h2>서버 검증 기록</h2><button type="button" id="clr">지우기</button></div>
+    <ol class="steps" id="steps"><li class="empty" style="background:none;display:block">패스키를 만들거나 로그인하면, 서버가 확인하는 단계가 여기에 하나씩 찍힙니다.</li></ol>
+  </section>
+</div>
+<div class="how">
+  <div><b>1. 가입</b>기기가 개인키·공개키를 만듭니다. 개인키는 기기 밖으로 나가지 않고, 서버엔 공개키만 저장됩니다.</div>
+  <div><b>2. 도전 과제</b>로그인할 때 서버가 매번 새 무작위 값(challenge)을 보냅니다. 재사용 공격을 막는 장치입니다.</div>
+  <div><b>3. 서명</b>지문·얼굴·PIN으로 본인 확인을 하면 기기가 개인키로 challenge에 서명합니다.</div>
+  <div><b>4. 검증</b>서버는 저장해 둔 공개키로 서명을 확인합니다. 훔쳐 갈 비밀번호가 서버에 없습니다.</div>
+</div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='passkeyDemo.v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const b64u={enc:buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),
+  dec:s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}};
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const sha256=async d=>new Uint8Array(await crypto.subtle.digest('SHA-256',d));
+const eq=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+
+// "서버" 역할: 이 브라우저의 localStorage에 사용자·공개키 저장
+let db={users:{}};
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}};
+let session=null,pending=null;
+
+// 기록 패널
+const steps=$('steps');
+function log(text,state='ok',detail=''){
+  if(steps.querySelector('.empty'))steps.innerHTML='';
+  const li=document.createElement('li');li.className=state;
+  li.innerHTML=state==='sec'?esc(text):`<span class="i">${state==='ok'?'✓':state==='bad'?'✕':'·'}</span><span>${esc(text)}${detail?`<code>${esc(detail)}</code>`:''}</span>`;
+  steps.appendChild(li);steps.scrollTop=steps.scrollHeight;
+}
+$('clr').onclick=()=>{steps.innerHTML='<li class="empty" style="background:none;display:block">기록이 비었습니다.</li>'};
+
+function msg(text,kind){const m=$('msg');m.className='msg show '+kind;m.innerHTML=text}
+const frameHelp='Claude 아티팩트 화면은 보안상 격리된 창이라 패스키를 쓸 수 없습니다. 이 파일을 <b>localhost</b>나 <b>HTTPS 사이트</b>(GitHub Pages 등)에 올려서 열어 주세요.';
+function explain(e){
+  if(e.name==='NotAllowedError')return '취소했거나 시간이 지났습니다. 다시 시도해 주세요. (계속 바로 실패하면 '+frameHelp+')';
+  if(e.name==='InvalidStateError')return '이 기기에는 이미 이 계정의 패스키가 있습니다.';
+  if(e.name==='SecurityError')return '보안 정책 때문에 거부되었습니다. '+frameHelp;
+  return esc(e.message||String(e));
+}
+
+// 지원 여부
+(async()=>{
+  const w=$('warn');
+  if(!window.PublicKeyCredential||!navigator.credentials){w.innerHTML='이 브라우저는 패스키(WebAuthn)를 지원하지 않습니다. 최신 Chrome·Safari·Edge에서 열어 주세요.';w.classList.add('show');return}
+  if(!window.isSecureContext||location.origin==='null'||/claudeusercontent|claude\.ai/.test(location.hostname)){w.innerHTML='지금 화면(Claude 아티팩트)은 격리된 창이라 패스키가 동작하지 않습니다. 이 HTML 파일을 <b>localhost</b>나 <b>HTTPS 사이트</b>에서 열어 주세요.';w.classList.add('show')}
+  try{const ok=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    if(!ok){w.innerHTML='이 기기에서 바로 쓸 수 있는 생체 인증/PIN이 보이지 않습니다. 휴대폰 QR이나 보안키로는 진행할 수 있습니다.';w.classList.add('show')}}catch(e){}
+})();
+
+// 탭
+function tab(reg){$('tReg').setAttribute('aria-selected',reg);$('tLog').setAttribute('aria-selected',!reg);$('regForm').hidden=!reg;$('logForm').hidden=reg;$('msg').className='msg'}
+$('tReg').onclick=()=>tab(true);$('tLog').onclick=()=>tab(false);
+
+// ---------- 가입(등록) ----------
+async function register(name,existing){
+  log(existing?`패스키 추가: ${name}`:`패스키 등록: ${name}`,'sec');
+  const challenge=rand(32);
+  const userId=existing?b64u.dec(existing.id):rand(16);
+  log('서버가 무작위 challenge 발급','ok',b64u.enc(challenge));
+  const cred=await navigator.credentials.create({publicKey:{
+    challenge,rp:{name:'패스키 데모'},
+    user:{id:userId,name,displayName:name},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+    authenticatorSelection:{residentKey:'required',userVerification:'required'},
+    excludeCredentials:(existing?.creds||[]).map(c=>({type:'public-key',id:b64u.dec(c.id)})),
+    timeout:60000,attestation:'none'}});
+  log('기기가 새 키 쌍을 만들고 본인 확인 완료','ok','credential id: '+cred.id);
+  const r=cred.response;
+  const cd=JSON.parse(new TextDecoder().decode(r.clientDataJSON));
+  if(cd.type!=='webauthn.create')throw Error('type 불일치');
+  if(cd.challenge!==b64u.enc(challenge)){log('challenge 불일치','bad');throw Error('challenge 불일치')}
+  log('clientData의 challenge가 발급한 값과 같음','ok');
+  if(cd.origin!==location.origin){log('origin 불일치','bad',cd.origin);throw Error('origin 불일치')}
+  log('요청 출처(origin) 확인','ok',cd.origin);
+  if(!r.getPublicKey)throw Error('이 브라우저는 공개키 추출(getPublicKey)을 지원하지 않습니다.');
+  const pk=r.getPublicKey(),alg=r.getPublicKeyAlgorithm();
+  log(`공개키 저장 (${alg===-7?'ES256 · P-256 타원곡선':'RS256 · RSA'})`,'ok',b64u.enc(pk).slice(0,64)+'…');
+  log('개인키는 서버로 오지 않음 — 기기 안에만 있음','ok');
+  const u=existing||{id:b64u.enc(userId),name,creds:[]};
+  u.creds.push({id:cred.id,pk:b64u.enc(pk),alg,count:0,made:Date.now(),type:r.getTransports?.().join(', ')||''});
+  db.users[u.id]=u;save();
+  return u;
+}
+$('regForm').onsubmit=async e=>{
+  e.preventDefault();
+  const name=$('uname').value.trim();if(!name)return;
+  if(Object.values(db.users).some(u=>u.name===name)){msg('이미 있는 사용자 이름입니다. 로그인 탭을 써 보세요.','err');return}
+  const b=$('regBtn');b.disabled=true;
+  try{const u=await register(name);msg('패스키가 만들어졌습니다! 이제 <b>로그인</b> 탭에서 들어가 보세요.','ok');log('가입 완료','ok');tab(false);msg('패스키가 만들어졌습니다. 아래 버튼으로 로그인해 보세요.','ok')}
+  catch(err){log('등록 실패','bad',err.name+': '+err.message);msg(explain(err),'err')}
+  finally{b.disabled=false}
+};
+
+// ---------- 로그인(인증) ----------
+function derToRaw(der){ // ECDSA DER 서명 → r||s 64바이트
+  let i=2;if(der[1]&0x80)i+=der[1]&0x7f;
+  const read=()=>{i++;const len=der[i++];let v=der.slice(i,i+len);i+=len;while(v.length>32&&v[0]===0)v=v.slice(1);const o=new Uint8Array(32);o.set(v,32-v.length);return o};
+  const r=read(),s=read(),out=new Uint8Array(64);out.set(r);out.set(s,32);return out;
+}
+async function verifySig(c,data,sig){
+  const spki=b64u.dec(c.pk);
+  if(c.alg===-7){const k=await crypto.subtle.importKey('spki',spki,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,derToRaw(sig),data)}
+  const k=await crypto.subtle.importKey('spki',spki,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  return crypto.subtle.verify('RSASSA-PKCS1-v1_5',k,sig,data);
+}
+$('logForm').onsubmit=async e=>{
+  e.preventDefault();
+  const b=$('logBtn');b.disabled=true;
+  try{
+    log('패스키 로그인','sec');
+    const challenge=rand(32);
+    log('서버가 새 challenge 발급','ok',b64u.enc(challenge));
+    const a=await navigator.credentials.get({publicKey:{challenge,userVerification:'required',timeout:60000,allowCredentials:[]}});
+    log('사용자가 패스키를 고르고 본인 확인 → 기기가 서명','ok','credential id: '+a.id);
+    const r=a.response;
+    const uid=r.userHandle?b64u.enc(r.userHandle):null;
+    const u=uid?db.users[uid]:Object.values(db.users).find(x=>x.creds.some(c=>c.id===a.id));
+    const c=u?.creds.find(c=>c.id===a.id);
+    if(!c){log('서버에 없는 패스키','bad');throw Object.assign(Error('이 브라우저(데모 서버)에 등록되지 않은 패스키입니다. 예전에 지운 계정일 수 있어요.'),{name:'Unknown'})}
+    log(`등록된 공개키 찾음 → 사용자 "${u.name}"`,'ok');
+    const cd=JSON.parse(new TextDecoder().decode(r.clientDataJSON));
+    if(cd.type!=='webauthn.get'||cd.challenge!==b64u.enc(challenge)){log('challenge 불일치','bad');throw Error('challenge 불일치')}
+    log('challenge 일치 — 재사용된 응답이 아님','ok');
+    if(cd.origin!==location.origin){log('origin 불일치 (피싱 사이트 의심)','bad',cd.origin);throw Error('origin 불일치')}
+    log('origin 일치 — 가짜 사이트에서 온 요청이 아님','ok',cd.origin);
+    const ad=new Uint8Array(r.authenticatorData);
+    if(!eq(ad.slice(0,32),await sha256(new TextEncoder().encode(location.hostname)))){log('rpId 해시 불일치','bad');throw Error('rpId 불일치')}
+    log('rpId 해시 일치','ok',location.hostname);
+    const flags=ad[32];
+    if(!(flags&1)){log('사용자 존재(UP) 플래그 없음','bad');throw Error('UP 없음')}
+    log(flags&4?'본인 확인(UV) 완료 — 지문/얼굴/PIN':'사용자 존재 확인(UP)만 됨','ok');
+    const cnt=new DataView(ad.buffer,33,4).getUint32(0);
+    if(cnt&&cnt<=c.count){log('서명 카운터가 줄어듦 — 복제 의심','bad');throw Error('카운터 이상')}
+    const signed=new Uint8Array(ad.length+32);signed.set(ad);signed.set(await sha256(r.clientDataJSON),ad.length);
+    const ok=await verifySig(c,signed,new Uint8Array(r.signature));
+    if(!ok){log('서명 검증 실패','bad');throw Error('서명이 올바르지 않습니다.')}
+    log('저장된 공개키로 서명 검증 성공','ok',`authenticatorData + SHA-256(clientData) · ${c.alg===-7?'ES256':'RS256'}`);
+    c.count=cnt;c.last=Date.now();save();
+    log('로그인 완료 — 세션 발급','ok');
+    session={uid:u.id,at:Date.now()};home();
+  }catch(err){if(err.name!=='Unknown')log('로그인 실패','bad',err.name+': '+err.message);msg(err.name==='Unknown'?esc(err.message):explain(err),'err')}
+  finally{b.disabled=false}
+};
+
+// ---------- 로그인 후 화면 ----------
+const fmt=t=>new Date(t).toLocaleString('ko-KR',{dateStyle:'medium',timeStyle:'short'});
+function home(){
+  const u=db.users[session.uid];if(!u){logout();return}
+  $('authView').hidden=true;$('homeView').hidden=false;
+  $('hello').textContent=`${u.name}님, 환영합니다`;
+  $('lastLogin').textContent=`로그인 시각 ${fmt(session.at)} · 비밀번호 입력 0회`;
+  $('keyList').innerHTML=u.creds.map((c,i)=>`<li><span>패스키 ${i+1} · ${c.alg===-7?'ES256':'RS256'}<code>${esc(c.id.slice(0,22))}… · 만든 날 ${esc(fmt(c.made))}</code></span><button type="button" data-i="${i}">서버에서 삭제</button></li>`).join('');
+}
+$('keyList').onclick=e=>{
+  const i=e.target.dataset?.i;if(i===undefined)return;
+  const u=db.users[session.uid];u.creds.splice(+i,1);
+  log('서버에서 공개키 삭제 (기기의 패스키는 기기 설정에서 따로 지워야 함)','ok');
+  if(!u.creds.length){delete db.users[u.id];save();log('남은 패스키가 없어 계정 삭제','ok');logout();return}
+  save();home();
+};
+$('addKey').onclick=async()=>{
+  const u=db.users[session.uid];
+  try{await register(u.name,u);home()}catch(err){log('추가 실패','bad',err.name+': '+err.message)}
+};
+function logout(){session=null;$('homeView').hidden=true;$('authView').hidden=false;tab(false);log('로그아웃','sec')}
+$('logout').onclick=logout;
+
+if(Object.keys(db.users).length)tab(false);
+}
+</script>
+</body>
+</html>
